@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operações</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 15px;
+    margin: 0;
+    padding: 16px;
+    background: #f5f6f8;
+    color: #1f2937;
+  }
+  .container { max-width: 900px; margin: 0 auto; }
+  .card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.04);
+  }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  label { font-size: 13px; font-weight: 600; color: #374151; }
+  input[type="number"], input[type="text"], select {
+    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 14px;
+    background: #fff;
+  }
+  input[type="number"] { width: 82px; }
+  button {
+    padding: 9px 14px;
+    border: 0;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    background: #2563eb;
+    color: #fff;
+  }
+  button.secondary { background: #e5e7eb; color: #1f2937; }
+  button.success { background: #16a34a; }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  .status {
+    font-size: 13px;
+    color: #4b5563;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: #16a34a; display: inline-block;
+  }
+  .dot.sync { background: #f59e0b; }
+  .dot.err { background: #dc2626; }
+  .bloco {
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 14px;
+  }
+  .bloco-titulo {
+    background: #f3dfc1;
+    padding: 10px 14px;
+    font-weight: 700;
+    font-size: 15px;
+    border-bottom: 1px solid #d1d5db;
+  }
+  .linha {
+    display: grid;
+    grid-template-columns: 160px 1fr;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 12px;
+    background: #d9ead3;
+    border-bottom: 1px solid rgba(0,0,0,.08);
+  }
+  .linha:last-child { border-bottom: 0; }
+  .rotulo { font-weight: 600; font-size: 14px; }
+  .linha input { width: 100%; }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .msg { font-size: 14px; font-weight: 500; min-height: 20px; }
+  .dist-item { padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
+  .dist-item:last-child { border-bottom: 0; }
+  .cfg-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .cfg-row input { flex: 1; min-width: 240px; }
+  @media (max-width: 600px) {
+    .linha { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="card">
+    <div class="topbar">
+      <div class="controls">
+        <div>
+          <label for="dia">Dia</label>
+          <input id="dia" type="number" min="1" max="31">
+        </div>
+        <div>
+          <label for="mes">Mês</label>
+          <select id="mes"></select>
+        </div>
+        <div>
+          <label for="ano">Ano</label>
+          <input id="ano" type="number" min="2020" max="2099">
+        </div>
+        <button class="secondary" type="button" onclick="irHoje()">Hoje</button>
+        <button class="secondary" type="button" onclick="carregarTudo(true)">Atualizar</button>
+      </div>
+      <div class="status">
+        <span id="dot" class="dot"></span>
+        <span id="statusTxt">Conectando...</span>
+      </div>
+    </div>
+
+    <details style="margin-top: 10px;">
+      <summary style="cursor:pointer; font-size:13px; color:#4b5563;">Configurar conexão com o Google Apps Script</summary>
+      <div class="cfg-row">
+        <input id="apiUrlInput" type="text" placeholder="https://script.google.com/macros/s/.../exec">
+        <input id="apiKeyInput" type="text" placeholder="Chave opcional (API_KEY)" style="max-width:190px;">
+        <button type="button" onclick="salvarConfig()">Salvar conexão</button>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <div id="tabelas"></div>
+    <datalist id="listaSugestoes"></datalist>
+    <div class="actions">
+      <div id="msg" class="msg"></div>
+      <button id="btnSalvar" class="success" type="button" onclick="salvar()">Salvar dia</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 6px;">Distribuição</h3>
+    <div id="distPeriodo" style="font-size:13px; color:#4b5563; margin-bottom:10px;"></div>
+    <div id="distGrupos"></div>
+  </div>
+
+</div>
+
+<script>
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbz_W_avNuWxkrqxAbXcO6TOJLYqeFlVsWMMkwxEaA-CqjCvhZY-l80_VuY_owra0tHGfA/exec';
+const DEFAULT_API_KEY = '';
+
+const MESES = [
+  'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
+  'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'
+];
+
+const elDia = document.getElementById('dia');
+const elMes = document.getElementById('mes');
+const elAno = document.getElementById('ano');
+const elTabelas = document.getElementById('tabelas');
+const elSugestoes = document.getElementById('listaSugestoes');
+const elMsg = document.getElementById('msg');
+const elBtnSalvar = document.getElementById('btnSalvar');
+const elStatusTxt = document.getElementById('statusTxt');
+const elDot = document.getElementById('dot');
+const elApiUrl = document.getElementById('apiUrlInput');
+const elApiKey = document.getElementById('apiKeyInput');
+
+let ultimoTs = null;
+let editando = false;
+let salvando = false;
+
+function getApiUrl() {
+  return (localStorage.getItem('ops_api_url') || DEFAULT_API_URL || '').trim();
+}
+function getApiKey() {
+  return (localStorage.getItem('ops_api_key') || DEFAULT_API_KEY || '').trim();
+}
+
+function salvarConfig() {
+  localStorage.setItem('ops_api_url', elApiUrl.value.trim());
+  localStorage.setItem('ops_api_key', elApiKey.value.trim());
+  ultimoTs = null;
+  carregarTudo(true);
+}
+
+function setStatus(tipo, texto) {
+  elDot.className = 'dot' + (tipo ? ' ' + tipo : '');
+  elStatusTxt.textContent = texto;
+}
+
+function initDatas() {
+  MESES.forEach((nome, idx) => elMes.add(new Option(nome, idx + 1)));
+  irHoje(false);
+
+  const onDataChange = () => {
+    ultimoTs = null;
+    carregarTudo(true);
+  };
+  elDia.addEventListener('change', onDataChange);
+  elMes.addEventListener('change', onDataChange);
+  elAno.addEventListener('change', onDataChange);
+}
+
+function irHoje(recarregar = true) {
+  const h = new Date();
+  elDia.value = h.getDate();
+  elMes.value = h.getMonth() + 1;
+  elAno.value = h.getFullYear();
+  if (recarregar) {
+    ultimoTs = null;
+    carregarTudo(true);
+  }
+}
+
+async function apiGet(params) {
+  const base = getApiUrl();
+  if (!base) throw new Error('Informe a URL do Web App do Google Apps Script.');
+  const query = new URLSearchParams(params);
+  const key = getApiKey();
+  if (key) query.set('apiKey', key);
+
+  const res = await fetch(`${base}?${query.toString()}`, { method: 'GET' });
+  const json = await res.json();
+  if (!json.ok) throw new Error(json.error || 'Erro ao consultar dados.');
+  return json.data !== undefined ? json.data : json;
+}
+
+async function apiPost(payload) {
+  const base = getApiUrl();
+  if (!base) throw new Error('Informe a URL do Web App do Google Apps Script.');
+  const key = getApiKey();
+  const body = key ? { ...payload, apiKey: key } : payload;
+
+  const res = await fetch(base, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body)
+  });
+  const json = await res.json();
+  if (!json.ok) throw new Error(json.error || 'Erro ao enviar dados.');
+  return json;
+}
+
+function renderSugestoes(sugestoes = []) {
+  elSugestoes.innerHTML = '';
+  sugestoes.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = s;
+    elSugestoes.appendChild(opt);
+  });
+}
+
+function renderTabelas(tabelas = []) {
+  elTabelas.innerHTML = '';
+  tabelas.forEach((b, i) => {
+    const bloco = document.createElement('div');
+    bloco.className = 'bloco';
+
+    const titulo = document.createElement('div');
+    titulo.className = 'bloco-titulo';
+    titulo.textContent = b.titulo;
+    bloco.appendChild(titulo);
+
+    (b.linhas || []).forEach((l, j) => {
+      const linha = document.createElement('div');
+      linha.className = 'linha';
+
+      const rotulo = document.createElement('div');
+      rotulo.className = 'rotulo';
+      rotulo.textContent = l.rotulo;
+
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.dataset.b = String(i);
+      inp.dataset.l = String(j);
+      inp.setAttribute('list', 'listaSugestoes');
+      inp.value = l.resposta || '';
+
+      inp.addEventListener('focus', () => { editando = true; });
+      inp.addEventListener('blur', () => { editando = false; });
+
+      linha.appendChild(rotulo);
+      linha.appendChild(inp);
+      bloco.appendChild(linha);
+    });
+
+    elTabelas.appendChild(bloco);
+  });
+}
+
+function renderDistribuicao(dist) {
+  document.getElementById('distPeriodo').textContent = (dist && dist.periodo) || '';
+  const wrap = document.getElementById('distGrupos');
+  wrap.innerHTML = '';
+  ((dist && dist.grupos) || []).forEach(g => {
+    const div = document.createElement('div');
+    div.className = 'dist-item';
+    div.innerHTML = `<strong>${escapeHtml(g.nome)}:</strong> ${escapeHtml(g.texto || '—')}`;
+    wrap.appendChild(div);
+  });
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function coletarValores() {
+  const blocos = [...elTabelas.querySelectorAll('.bloco')];
+  return blocos.map(bloco =>
+    [...bloco.querySelectorAll('input')].map(inp => inp.value)
+  );
+}
+
+async function carregarTudo(forcar = false) {
+  if (!getApiUrl()) {
+    setStatus('err', 'Configure a URL do Web App');
+    return;
+  }
+  if (!forcar && (editando || salvando)) return;
+
+  setStatus('sync', 'Sincronizando...');
+  try {
+    const ano = Number(elAno.value);
+    const mes = Number(elMes.value);
+    const dia = Number(elDia.value);
+
+    const [diaData, distData] = await Promise.all([
+      apiGet({ acao: 'dia', ano, mes, dia }),
+      apiGet({ acao: 'distribuicao' })
+    ]);
+
+    renderSugestoes(diaData.sugestoes || []);
+    if (!editando) {
+      renderTabelas(diaData.tabelas || []);
+    }
+    renderDistribuicao(distData);
+    ultimoTs = diaData.atualizado || Date.now();
+    setStatus('', 'Sincronizado');
+  } catch (err) {
+    setStatus('err', 'Erro de conexão');
+    elMsg.textContent = err.message;
+  }
+}
+
+async function salvar() {
+  salvando = true;
+  elBtnSalvar.disabled = true;
+  elMsg.textContent = 'Salvando...';
+  setStatus('sync', 'Enviando...');
+
+  try {
+    const ano = Number(elAno.value);
+    const mes = Number(elMes.value);
+    const dia = Number(elDia.value);
+    const valores = coletarValores();
+
+    const res = await apiPost({ acao: 'salvarDia', ano, mes, dia, valores });
+    ultimoTs = res.atualizado || Date.now();
+    elMsg.textContent = 'Salvo com sucesso!';
+    setStatus('', 'Sincronizado');
+
+    const distData = await apiGet({ acao: 'distribuicao' });
+    renderDistribuicao(distData);
+  } catch (err) {
+    elMsg.textContent = 'Erro ao salvar: ' + err.message;
+    setStatus('err', 'Falha ao salvar');
+  } finally {
+    salvando = false;
+    elBtnSalvar.disabled = false;
+  }
+}
+
+setInterval(async () => {
+  if (!getApiUrl() || editando || salvando) return;
+  try {
+    const tsRes = await apiGet({ acao: 'ts' });
+    const atual = tsRes.atualizado;
+    if (atual && atual !== ultimoTs) {
+      await carregarTudo(false);
+    }
+  } catch (_) {}
+}, 5000);
+
+elApiUrl.value = getApiUrl();
+elApiKey.value = getApiKey();
+initDatas();
+carregarTudo(true);
+</script>
+</body>
+</html>
