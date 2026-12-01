@@ -30,7 +30,8 @@
     align-items: center;
     justify-content: space-between;
   }
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
   label { font-size: 13px; font-weight: 600; color: #374151; }
   input[type="number"], input[type="text"], select {
     padding: 8px 10px;
@@ -39,7 +40,7 @@
     font-size: 14px;
     background: #fff;
   }
-  input[type="number"] { width: 82px; }
+  input[type="number"] { width: 88px; }
   button {
     padding: 9px 14px;
     border: 0;
@@ -101,8 +102,7 @@
   .msg { font-size: 14px; font-weight: 500; min-height: 20px; }
   .dist-item { padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
   .dist-item:last-child { border-bottom: 0; }
-  .cfg-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  .cfg-row input { flex: 1; min-width: 240px; }
+  .hidden { display: none; }
   @media (max-width: 600px) {
     .linha { grid-template-columns: 1fr; }
   }
@@ -111,41 +111,45 @@
 <body>
 <div class="container">
 
+  <!-- 1. Distribuição primeiro -->
+  <div class="card">
+    <h3 style="margin:0 0 6px;">Distribuição</h3>
+    <div id="distPeriodo" style="font-size:13px; color:#4b5563; margin-bottom:10px;">Carregando distribuição...</div>
+    <div id="distGrupos"></div>
+  </div>
+
+  <!-- 2. Quadro de seleção de Dia, Mês e Ano -->
   <div class="card">
     <div class="topbar">
       <div class="controls">
-        <div>
+        <div class="field">
           <label for="dia">Dia</label>
-          <input id="dia" type="number" min="1" max="31">
+          <input id="dia" type="number" min="1" max="31" placeholder="1-31">
         </div>
-        <div>
+        <div class="field">
           <label for="mes">Mês</label>
-          <select id="mes"></select>
+          <select id="mes">
+            <option value="">Selecione</option>
+          </select>
         </div>
-        <div>
+        <div class="field">
           <label for="ano">Ano</label>
-          <input id="ano" type="number" min="2020" max="2099">
+          <input id="ano" type="number" min="2020" max="2099" placeholder="AAAA">
         </div>
+        <button type="button" onclick="confirmarData()">Abrir campos</button>
         <button class="secondary" type="button" onclick="irHoje()">Hoje</button>
-        <button class="secondary" type="button" onclick="carregarTudo(true)">Atualizar</button>
       </div>
       <div class="status">
         <span id="dot" class="dot"></span>
-        <span id="statusTxt">Conectando...</span>
+        <span id="statusTxt">Aguardando data</span>
       </div>
     </div>
-
-    <details style="margin-top: 10px;">
-      <summary style="cursor:pointer; font-size:13px; color:#4b5563;">Configurar conexão com o Google Apps Script</summary>
-      <div class="cfg-row">
-        <input id="apiUrlInput" type="text" placeholder="https://script.google.com/macros/s/.../exec">
-        <input id="apiKeyInput" type="text" placeholder="Chave opcional (API_KEY)" style="max-width:190px;">
-        <button type="button" onclick="salvarConfig()">Salvar conexão</button>
-      </div>
-    </details>
+    <div id="msgData" class="msg" style="margin-top: 8px;"></div>
   </div>
 
-  <div class="card">
+  <!-- 3. Campos para preencher (aparecem somente após selecionar dia, mês e ano) -->
+  <div id="cardPreenchimento" class="card hidden">
+    <h3 id="tituloDia" style="margin:0 0 12px;"></h3>
     <div id="tabelas"></div>
     <datalist id="listaSugestoes"></datalist>
     <div class="actions">
@@ -154,17 +158,11 @@
     </div>
   </div>
 
-  <div class="card">
-    <h3 style="margin:0 0 6px;">Distribuição</h3>
-    <div id="distPeriodo" style="font-size:13px; color:#4b5563; margin-bottom:10px;"></div>
-    <div id="distGrupos"></div>
-  </div>
-
 </div>
 
 <script>
-const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbz_W_avNuWxkrqxAbXcO6TOJLYqeFlVsWMMkwxEaA-CqjCvhZY-l80_VuY_owra0tHGfA/exec';
-const DEFAULT_API_KEY = '';
+const API_URL = 'https://script.google.com/macros/s/AKfycbz_W_avNuWxkrqxAbXcO6TOJLYqeFlVsWMMkwxEaA-CqjCvhZY-l80_VuY_owra0tHGfA/exec';
+const API_KEY = '';
 
 const MESES = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
@@ -174,82 +172,97 @@ const MESES = [
 const elDia = document.getElementById('dia');
 const elMes = document.getElementById('mes');
 const elAno = document.getElementById('ano');
+const elMsgData = document.getElementById('msgData');
+const elCardPreenchimento = document.getElementById('cardPreenchimento');
+const elTituloDia = document.getElementById('tituloDia');
 const elTabelas = document.getElementById('tabelas');
 const elSugestoes = document.getElementById('listaSugestoes');
 const elMsg = document.getElementById('msg');
 const elBtnSalvar = document.getElementById('btnSalvar');
 const elStatusTxt = document.getElementById('statusTxt');
 const elDot = document.getElementById('dot');
-const elApiUrl = document.getElementById('apiUrlInput');
-const elApiKey = document.getElementById('apiKeyInput');
 
+let dataSelecionada = null; // { dia, mes, ano } quando válida
 let ultimoTs = null;
 let editando = false;
 let salvando = false;
-
-function getApiUrl() {
-  return (localStorage.getItem('ops_api_url') || DEFAULT_API_URL || '').trim();
-}
-function getApiKey() {
-  return (localStorage.getItem('ops_api_key') || DEFAULT_API_KEY || '').trim();
-}
-
-function salvarConfig() {
-  localStorage.setItem('ops_api_url', elApiUrl.value.trim());
-  localStorage.setItem('ops_api_key', elApiKey.value.trim());
-  ultimoTs = null;
-  carregarTudo(true);
-}
 
 function setStatus(tipo, texto) {
   elDot.className = 'dot' + (tipo ? ' ' + tipo : '');
   elStatusTxt.textContent = texto;
 }
 
-function initDatas() {
-  MESES.forEach((nome, idx) => elMes.add(new Option(nome, idx + 1)));
-  irHoje(false);
-
-  const onDataChange = () => {
-    ultimoTs = null;
-    carregarTudo(true);
-  };
-  elDia.addEventListener('change', onDataChange);
-  elMes.addEventListener('change', onDataChange);
-  elAno.addEventListener('change', onDataChange);
+function diasNoMes(ano, mes) {
+  return new Date(ano, mes, 0).getDate();
 }
 
-function irHoje(recarregar = true) {
+function lerDataSelecionada() {
+  const dia = Number(elDia.value);
+  const mes = Number(elMes.value);
+  const ano = Number(elAno.value);
+
+  if (!dia || !mes || !ano) {
+    return { erro: 'Selecione dia, mês e ano para exibir os campos.' };
+  }
+  if (ano < 2020 || ano > 2099 || mes < 1 || mes > 12) {
+    return { erro: 'Mês ou ano inválido.' };
+  }
+  const maxDia = diasNoMes(ano, mes);
+  if (dia < 1 || dia > maxDia) {
+    return { erro: `O mês selecionado possui apenas ${maxDia} dias.` };
+  }
+  return { dia, mes, ano };
+}
+
+function ocultarCampos(mensagem = '') {
+  dataSelecionada = null;
+  ultimoTs = null;
+  elCardPreenchimento.classList.add('hidden');
+  elTabelas.innerHTML = '';
+  elMsg.textContent = '';
+  elMsgData.textContent = mensagem;
+  setStatus('', 'Aguardando data');
+}
+
+function initDatas() {
+  MESES.forEach((nome, idx) => elMes.add(new Option(nome, idx + 1)));
+
+  const aoMudar = () => {
+    const res = lerDataSelecionada();
+    if (res.erro) {
+      ocultarCampos(res.erro);
+    } else {
+      confirmarData();
+    }
+  };
+
+  elDia.addEventListener('change', aoMudar);
+  elMes.addEventListener('change', aoMudar);
+  elAno.addEventListener('change', aoMudar);
+}
+
+function irHoje() {
   const h = new Date();
   elDia.value = h.getDate();
   elMes.value = h.getMonth() + 1;
   elAno.value = h.getFullYear();
-  if (recarregar) {
-    ultimoTs = null;
-    carregarTudo(true);
-  }
+  confirmarData();
 }
 
 async function apiGet(params) {
-  const base = getApiUrl();
-  if (!base) throw new Error('Informe a URL do Web App do Google Apps Script.');
   const query = new URLSearchParams(params);
-  const key = getApiKey();
-  if (key) query.set('apiKey', key);
+  if (API_KEY) query.set('apiKey', API_KEY);
 
-  const res = await fetch(`${base}?${query.toString()}`, { method: 'GET' });
+  const res = await fetch(`${API_URL}?${query.toString()}`, { method: 'GET' });
   const json = await res.json();
   if (!json.ok) throw new Error(json.error || 'Erro ao consultar dados.');
   return json.data !== undefined ? json.data : json;
 }
 
 async function apiPost(payload) {
-  const base = getApiUrl();
-  if (!base) throw new Error('Informe a URL do Web App do Google Apps Script.');
-  const key = getApiKey();
-  const body = key ? { ...payload, apiKey: key } : payload;
+  const body = API_KEY ? { ...payload, apiKey: API_KEY } : payload;
 
-  const res = await fetch(base, {
+  const res = await fetch(API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(body)
@@ -333,29 +346,46 @@ function coletarValores() {
   );
 }
 
-async function carregarTudo(forcar = false) {
-  if (!getApiUrl()) {
-    setStatus('err', 'Configure a URL do Web App');
+async function carregarDistribuicao() {
+  try {
+    const distData = await apiGet({ acao: 'distribuicao' });
+    renderDistribuicao(distData);
+  } catch (err) {
+    document.getElementById('distPeriodo').textContent = 'Erro ao carregar distribuição: ' + err.message;
+  }
+}
+
+async function confirmarData() {
+  const res = lerDataSelecionada();
+  if (res.erro) {
+    ocultarCampos(res.erro);
     return;
   }
+
+  elMsgData.textContent = '';
+  dataSelecionada = { dia: res.dia, mes: res.mes, ano: res.ano };
+  ultimoTs = null;
+
+  const nomeMes = MESES[res.mes - 1];
+  elTituloDia.textContent = `Lançamentos — ${String(res.dia).padStart(2, '0')} de ${nomeMes} de ${res.ano}`;
+  elCardPreenchimento.classList.remove('hidden');
+
+  await carregarDia(true);
+}
+
+async function carregarDia(forcar = false) {
+  if (!dataSelecionada) return;
   if (!forcar && (editando || salvando)) return;
 
   setStatus('sync', 'Sincronizando...');
   try {
-    const ano = Number(elAno.value);
-    const mes = Number(elMes.value);
-    const dia = Number(elDia.value);
-
-    const [diaData, distData] = await Promise.all([
-      apiGet({ acao: 'dia', ano, mes, dia }),
-      apiGet({ acao: 'distribuicao' })
-    ]);
+    const { dia, mes, ano } = dataSelecionada;
+    const diaData = await apiGet({ acao: 'dia', ano, mes, dia });
 
     renderSugestoes(diaData.sugestoes || []);
     if (!editando) {
       renderTabelas(diaData.tabelas || []);
     }
-    renderDistribuicao(distData);
     ultimoTs = diaData.atualizado || Date.now();
     setStatus('', 'Sincronizado');
   } catch (err) {
@@ -365,15 +395,14 @@ async function carregarTudo(forcar = false) {
 }
 
 async function salvar() {
+  if (!dataSelecionada) return;
   salvando = true;
   elBtnSalvar.disabled = true;
   elMsg.textContent = 'Salvando...';
   setStatus('sync', 'Enviando...');
 
   try {
-    const ano = Number(elAno.value);
-    const mes = Number(elMes.value);
-    const dia = Number(elDia.value);
+    const { dia, mes, ano } = dataSelecionada;
     const valores = coletarValores();
 
     const res = await apiPost({ acao: 'salvarDia', ano, mes, dia, valores });
@@ -381,8 +410,7 @@ async function salvar() {
     elMsg.textContent = 'Salvo com sucesso!';
     setStatus('', 'Sincronizado');
 
-    const distData = await apiGet({ acao: 'distribuicao' });
-    renderDistribuicao(distData);
+    await carregarDistribuicao();
   } catch (err) {
     elMsg.textContent = 'Erro ao salvar: ' + err.message;
     setStatus('err', 'Falha ao salvar');
@@ -392,21 +420,24 @@ async function salvar() {
   }
 }
 
+// Sincronização constante a cada 5 segundos
 setInterval(async () => {
-  if (!getApiUrl() || editando || salvando) return;
+  if (editando || salvando) return;
   try {
     const tsRes = await apiGet({ acao: 'ts' });
     const atual = tsRes.atualizado;
     if (atual && atual !== ultimoTs) {
-      await carregarTudo(false);
+      ultimoTs = atual;
+      await carregarDistribuicao();
+      if (dataSelecionada) {
+        await carregarDia(false);
+      }
     }
   } catch (_) {}
-}, 5000);
+}, 000);
 
-elApiUrl.value = getApiUrl();
-elApiKey.value = getApiKey();
 initDatas();
-carregarTudo(true);
+carregarDistribuicao();
 </script>
 </body>
 </html>
