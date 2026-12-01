@@ -182,10 +182,11 @@ const elBtnSalvar = document.getElementById('btnSalvar');
 const elStatusTxt = document.getElementById('statusTxt');
 const elDot = document.getElementById('dot');
 
-let dataSelecionada = null; // { dia, mes, ano } quando válida
+let dataSelecionada = null;
 let ultimoTs = null;
 let editando = false;
 let salvando = false;
+let verificandoTs = false;
 
 function setStatus(tipo, texto) {
   elDot.className = 'dot' + (tipo ? ' ' + tipo : '');
@@ -216,7 +217,6 @@ function lerDataSelecionada() {
 
 function ocultarCampos(mensagem = '') {
   dataSelecionada = null;
-  ultimoTs = null;
   elCardPreenchimento.classList.add('hidden');
   elTabelas.innerHTML = '';
   elMsg.textContent = '';
@@ -252,8 +252,12 @@ function irHoje() {
 async function apiGet(params) {
   const query = new URLSearchParams(params);
   if (API_KEY) query.set('apiKey', API_KEY);
+  query.set('_t', String(Date.now()));
 
-  const res = await fetch(`${API_URL}?${query.toString()}`, { method: 'GET' });
+  const res = await fetch(`${API_URL}?${query.toString()}`, {
+    method: 'GET',
+    cache: 'no-store'
+  });
   const json = await res.json();
   if (!json.ok) throw new Error(json.error || 'Erro ao consultar dados.');
   return json.data !== undefined ? json.data : json;
@@ -364,7 +368,6 @@ async function confirmarData() {
 
   elMsgData.textContent = '';
   dataSelecionada = { dia: res.dia, mes: res.mes, ano: res.ano };
-  ultimoTs = null;
 
   const nomeMes = MESES[res.mes - 1];
   elTituloDia.textContent = `Lançamentos — ${String(res.dia).padStart(2, '0')} de ${nomeMes} de ${res.ano}`;
@@ -386,7 +389,9 @@ async function carregarDia(forcar = false) {
     if (!editando) {
       renderTabelas(diaData.tabelas || []);
     }
-    ultimoTs = diaData.atualizado || Date.now();
+    if (diaData.atualizado) {
+      ultimoTs = diaData.atualizado;
+    }
     setStatus('', 'Sincronizado');
   } catch (err) {
     setStatus('err', 'Erro de conexão');
@@ -406,7 +411,9 @@ async function salvar() {
     const valores = coletarValores();
 
     const res = await apiPost({ acao: 'salvarDia', ano, mes, dia, valores });
-    ultimoTs = res.atualizado || Date.now();
+    if (res.atualizado) {
+      ultimoTs = res.atualizado;
+    }
     elMsg.textContent = 'Salvo com sucesso!';
     setStatus('', 'Sincronizado');
 
@@ -420,24 +427,31 @@ async function salvar() {
   }
 }
 
-// Sincronização constante a cada 5 segundos
-setInterval(async () => {
-  if (editando || salvando) return;
+async function cicloSincronizacao() {
+  if (salvando || verificandoTs) return;
+  verificandoTs = true;
   try {
     const tsRes = await apiGet({ acao: 'ts' });
     const atual = tsRes.atualizado;
     if (atual && atual !== ultimoTs) {
       ultimoTs = atual;
       await carregarDistribuicao();
-      if (dataSelecionada) {
+      if (dataSelecionada && !editando) {
         await carregarDia(false);
       }
     }
-  } catch (_) {}
-}, 000);
+  } catch (_) {
+  } finally {
+    verificandoTs = false;
+  }
+}
+
+// Verifica alterações a cada 3 segundos
+setInterval(cicloSincronizacao, 3000);
 
 initDatas();
 carregarDistribuicao();
+cicloSincronizacao();
 </script>
 </body>
 </html>
